@@ -93,5 +93,19 @@
  "roomAdd": "Add {left} more players",
  "roomGo": "Continue to the game",
  "poll": "Quick Poll!",
- "pollSub": "No right or wrong answers. Just tell us!"
+ "pollSub": "No right or wrong answers. Just tell us!",
+ "callUsPc": "On your computer, open",
+ "codeLbl": "and type the game code",
+ "step1Pc": "Open the address",
+ "step2Pc": "Type the code and your name",
+ "step3Pc": "Answer with keys 1–4",
+ "testHintPc": "🔎 Check: everyone who joined, press 1 on your keyboard. When you see \"Key received\", you're all set!",
+ "setupHintPc": "Nobody is typed in here. In the waiting room, each player joins from her own computer with the game code.",
+ "pressKeyPc": "Press the number of your answer on your keyboard",
+ "onLineShortPc": "joined",
+ "editPlayersPc": "Back to settings",
+ "toLobbyPc": "Go to the waiting room",
+ "demoStepsPc": ["Click \"Go to the waiting room\". An address and a code appear on the screen", "Each player opens the address on her computer and types the code and her name", "Press \"Let's play!\" and answer by pressing the number on the keyboard"],
+ "connectedPc": "Joined · press 1",
+ "subtitlePc": "The computer clicker game show"
 }
