@@ -125,7 +125,7 @@ function newGame(info) {
 function baseGame(info) {
   return {
     id: info.id, kind: info.k || 'real', theme: info.th || 'hanukkah', title: info.title || '', lang: info.lg === 'en' ? 'en' : 'he',
-    max: info.k === 'demo' ? (info.max || DEMO_MAX) : info.max, status: 'setup', phase: null, qIndex: -1,
+    max: info.k === 'demo' ? (info.max || DEMO_MAX) : info.max, via: info.via === 'pc' ? 'pc' : 'phone', status: 'setup', phase: null, qIndex: -1,
     phaseEnd: 0, phaseLen: 0, paused: false, pausedLeft: 0, mode: 'auto', seconds: 20,
     players: [], used: false, startedAt: 0, finishedAt: 0, updatedAt: Date.now(), timer: null, limitTimer: null,
     ...(info.pk ? { pack: info.pk } : {}),
@@ -149,6 +149,8 @@ async function getGame(info) {
   if (g) return g;
   const saved = await store.get(info.id);
   g = saved ? { ...newGame(info), ...saved, timer: null, limitTimer: null } : newGame(info);
+  if (!saved && info.k === 'demo') { const real = await store.get(String(info.id).replace(/-demo$/, '')); if (real && real.via) g.via = real.via; }
+  if (!g.via) g.via = 'phone';   // games made before computer mode existed are phone games
   if (saved && g.status === 'play') {           // server restarted mid-game: wait for the host to press "resume"
     g.paused = true; g.pausedLeft = saved.phaseLeft || 0; g.phaseEnd = 0; g.resumed = true;
   }
@@ -203,6 +205,7 @@ const isConnected = p => p.connected && (p.sim || Date.now() - p.lastSeen < STAL
 const isLive = g => g.status === 'lobby' || g.status === 'play';
 
 function findPlayer(phone) {
+  if (!phone) return null;   // a hidden number, and computer players, have no phone number
   let best = null;
   for (const g of games.values()) {
     if (!isLive(g)) continue;
@@ -460,7 +463,8 @@ app.get('/api/game', withGame, (req, res) => {
   const left = g.paused ? g.pausedLeft : (g.phaseEnd ? Math.max(0, g.phaseEnd - Date.now()) : null);
   res.json({
     kind: g.kind, title: g.title, max: g.max, status: g.status, phase: g.phase, paused: g.paused, resumed: !!g.resumed,
-    mode: g.mode, seconds: g.seconds, phone: PHONE_NUMBER, total: qs.length, qIndex: g.qIndex, roundSize: roundSize(g),
+    mode: g.mode, seconds: g.seconds, phone: PHONE_NUMBER, total: qs.length,
+    via: g.via || 'phone', code: g.via === 'pc' ? g.code || '' : '', joinUrl: g.via === 'pc' ? joinAddress(req) : '', qIndex: g.qIndex, roundSize: roundSize(g),
     qNo: q && !q.poll ? qs.slice(0, g.qIndex + 1).filter(x => !x.poll).length : null, qTotal: qs.filter(x => !x.poll).length,
     roundNo: q && roundSize(g) < 100 ? roundRange(g, g.qIndex).no : 1, roundStart: !!q && roundSize(g) < 100 && roundRange(g, g.qIndex).from === g.qIndex,
     remainingMs: left, phaseLen: g.phaseLen, used: g.used, playsLeft: g.kind === 'demo' ? Math.max(0, DEMO_PLAYS - (g.plays || 0)) : null,
@@ -473,7 +477,7 @@ app.get('/api/game', withGame, (req, res) => {
     counts: reveal ? q.options.map((_, i) => g.players.filter(p => p.answers[g.qIndex]?.digit === i + 1).length) : null,
     answeredCount: q ? g.players.filter(p => p.answers[g.qIndex]).length : 0,
     connectedCount: g.players.filter(isConnected).length,
-    players: g.players.map(p => ({ name: p.name, phone: mask(p.phone), connected: isConnected(p), tested: !!p.tested })),
+    players: g.players.map(p => ({ name: p.name, phone: p.phone ? mask(p.phone) : '', connected: isConnected(p), tested: !!p.tested })),
     bonusRight: reveal && q.bonus ? g.players.filter(p => p.answers[g.qIndex]?.digit === q.correct).map(p => p.name) : null,
     ranking: g.phase === 'board' || g.status === 'finished' ? ranking(g) : null,
     prevRanking: g.phase === 'board' ? ranking(g, roundRange(g, g.qIndex).from) : null,
@@ -492,6 +496,13 @@ function themeView(g, th) {
 app.post('/api/game/players', withGame, (req, res) => {
   const g = req.game;
   if (g.used || g.status === 'play' || g.status === 'finished') return res.status(400).json({ error: 'started' });
+  if (g.via === 'pc') {   // computer game: nobody is typed in here, each player joins from her own computer in the waiting room
+    if (!g.code) g.code = newJoinCode();
+    g.mode = req.body.mode === 'manual' ? 'manual' : 'auto';
+    g.seconds = Math.min(60, Math.max(8, parseInt(req.body.seconds, 10) || 20));
+    g.status = 'lobby'; g.updatedAt = Date.now(); save(g);
+    return res.json({ ok: true });
+  }
   const list = (req.body.players || [])
     .map(p => ({ name: String(p.name || '').trim().slice(0, 24), phone: normPhone(p.phone) }))
     .filter(p => p.name && p.phone.length >= 11);
@@ -552,6 +563,86 @@ app.post('/api/game/again', withGame, (req, res) => {     // only demo games can
   save(g); res.json({ ok: true });
 });
 
+// ================= computer games: every player answers from her own computer =================
+// The big screen shows an address and a 4-digit code. Each player opens /j on her computer, types the code and her name,
+// and answers with the keys 1-4 (or by clicking). Her computer asks the server every second what is happening.
+function joinAddress(req) { return (publicBase || baseOf(req)).replace(/^https?:\/\//, '') + '/j'; }
+function newJoinCode() {
+  const taken = new Set([...games.values()].filter(x => isLive(x) && x.code).map(x => x.code));
+  for (let i = 0; i < 500; i++) { const c = String(1000 + Math.floor(Math.random() * 9000)); if (!taken.has(c)) return c; }
+  return String(10000 + Math.floor(Math.random() * 90000));
+}
+function gameByCode(code) {
+  let best = null;
+  for (const g of games.values()) if (g.via === 'pc' && g.code === code && isLive(g) && (!best || g.updatedAt > best.updatedAt)) best = g;
+  return best;
+}
+async function liveGameById(id) {   // after a server restart the game may not be in memory yet. A finished game still shows each player her place.
+  const ok = x => x && (isLive(x) || (x.status === 'finished' && Date.now() - (x.finishedAt || 0) < 6 * 3600 * 1000));
+  let g = games.get(id);
+  if (!g) { const d = await store.get(id); if (d && d.players && ok(d)) g = await getGame({ id: d.id, k: d.kind, th: d.theme, title: d.title, max: d.max, lg: d.lang }); }
+  return ok(g) ? g : null;
+}
+async function playerOf(req) {
+  const info = readToken(req.query.p || req.body.p);
+  if (!info || !info.g || !info.pid) return {};
+  const g = await liveGameById(info.g);
+  if (!g) return { gone: true };
+  const p = g.players.find(x => x.id === info.pid);
+  if (p) { p.connected = true; p.lastSeen = Date.now(); }
+  return { g, p };
+}
+const pcHits = new Map();   // a few wrong codes in a row from one computer slow it down
+app.post('/api/join', async (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(), now = Date.now();
+  const recent = (pcHits.get(ip) || []).filter(x => now - x < 60000);
+  if (recent.length >= 40) return res.status(429).json({ error: 'slow' });
+  recent.push(now); pcHits.set(ip, recent);
+  const code = String(req.body.code || '').replace(/\D/g, '').slice(0, 5);
+  const name = String(req.body.name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+  const g = gameByCode(code);
+  if (!g) return res.status(404).json({ error: 'badCode' });
+  const back = readToken(req.body.p);   // the same computer coming back (refresh, or the browser was closed)
+  let p = back && back.g === g.id ? g.players.find(x => x.id === back.pid) : null;
+  if (!p) {
+    if (!name) return res.status(400).json({ error: 'noName' });
+    if (g.players.length >= g.max) return res.status(400).json({ error: 'full' });
+    let nm = name, n = 2;
+    while (g.players.some(x => x.name.toLowerCase() === nm.toLowerCase())) nm = `${name} ${n++}`;
+    p = { id: 'c' + crypto.randomBytes(5).toString('hex'), name: nm, phone: '', pc: true, connected: true, lastSeen: now, callSid: '', answers: {} };
+    g.players.push(p);
+  }
+  p.connected = true; p.lastSeen = now; g.updatedAt = now; save(g);
+  res.json({ ok: true, p: makeToken({ g: g.id, pid: p.id, exp: now + 2 * 86400000 }), name: p.name, lang: langOf(g) });
+});
+app.get('/api/me', async (req, res) => {
+  const { g, p, gone } = await playerOf(req);
+  if (!g || !p) return res.json({ error: gone ? 'over' : 'out' });
+  const qs = questionsOf(g), q = qs[g.qIndex], a = q ? p.answers[g.qIndex] : null;
+  const inQ = g.status === 'play' && ['question', 'reveal'].includes(g.phase) && q;
+  const done = g.status === 'finished' || ['reveal', 'board'].includes(g.phase);   // the score never gives away an answer before it is revealed
+  const mine = ranking(g, done ? Infinity : Math.max(0, g.qIndex)), rank = mine.findIndex(r => r.name === p.name) + 1;
+  res.json({
+    name: p.name, lang: langOf(g), title: g.title || loadTheme(g.theme).lang[langOf(g)].title, status: g.status, phase: g.phase, paused: !!g.paused,
+    tested: !!p.tested, qIndex: g.qIndex, qNo: q && !q.poll ? qs.slice(0, g.qIndex + 1).filter(x => !x.poll).length : null, qTotal: qs.filter(x => !x.poll).length,
+    question: inQ ? { options: q.options, poll: !!q.poll, bonus: !!q.bonus, correct: g.phase === 'reveal' && !q.poll ? q.correct : null } : null,
+    picked: a ? a.digit : null, points: a && g.phase === 'reveal' ? a.points : null,
+    score: mine[rank - 1] ? mine[rank - 1].score : 0, rank: g.phase === 'board' || g.status === 'finished' ? rank : null, of: g.players.length,
+  });
+});
+app.post('/api/press', async (req, res) => {
+  const { g, p } = await playerOf(req);
+  if (!g || !p) return res.json({ error: 'out' });
+  if (!isLive(g)) return res.json({ ok: false, got: 'closed' });
+  const digit = parseInt(req.body.digit, 10), q = questionsOf(g)[g.qIndex];
+  if (g.status === 'lobby') { p.tested = true; g.updatedAt = Date.now(); save(g); return res.json({ ok: true, got: 'test' }); }   // line check: any key counts
+  if (g.status === 'play' && g.phase === 'question' && !g.paused && q && !p.answers[g.qIndex] && digit >= 1 && digit <= q.options.length) {
+    recordAnswer(g, p, digit); return res.json({ ok: true, got: 'answer', digit });
+  }
+  res.json({ ok: false, got: p.answers[g.qIndex] ? 'already' : 'closed' });
+});
+app.get(['/j', '/join'], (req, res) => res.sendFile(path.join(PUBLIC, 'join.html')));
+
 // is the phone number pointed at this server? (checked at most every 5 minutes)
 let lineCache = { at: 0, ok: null };
 app.get('/api/health', async (req, res) => {
@@ -569,6 +660,7 @@ app.get('/api/health', async (req, res) => {
 function adminOnly(req, res, next) { if (req.body.key !== ADMIN_KEY) return res.status(401).json({ error: 'סיסמה שגויה' }); next(); }
 const pay = require('./payments')(app, { store, adminOnly, baseOf, secret: SECRET, getBase: () => publicBase, onPaid: id => fulfill(id) });   // card payments (off until RIVHIT_GROUP_TOKEN is set)
 
+const viaOf = v => v === 'pc' ? 'pc' : 'phone';   // how players answer: 'phone' = by calling in (the default), 'pc' = each from her own computer
 app.post('/api/admin/create', adminOnly, (req, res) => {
   const theme = loadTheme(req.body.theme || 'hanukkah') ? (req.body.theme || 'hanukkah') : 'hanukkah';
   const id = crypto.randomBytes(5).toString('hex');
@@ -578,13 +670,13 @@ app.post('/api/admin/create', adminOnly, (req, res) => {
   const real = makeToken({ ...base, id, k: 'real', max });
   const demo = makeToken({ ...base, id: id + '-demo', k: 'demo', max: max });
   const links = { real: `${baseOf(req)}/play.html?t=${real}`, demo: `${baseOf(req)}/play.html?t=${demo}` };
-  store.set(id, snapshot(Object.assign(newGame({ id, k: 'real', th: theme, lg: base.lg, title: base.title, max }), { links, createdAt: Date.now(), scoreTable: !!req.body.scoreTable }))).catch(() => {});
+  store.set(id, snapshot(Object.assign(newGame({ id, k: 'real', th: theme, lg: base.lg, title: base.title, max }), { links, via: viaOf(req.body.via), createdAt: Date.now(), scoreTable: !!req.body.scoreTable }))).catch(() => {});
   res.json(links);
 });
 
 app.post('/api/admin/preview', adminOnly, (req, res) => {   // a sample game with fake players, to see how it looks
   const en = req.body.lang === 'en';
-  const t = makeToken({ id: 'preview-' + crypto.randomBytes(4).toString('hex'), k: 'preview', th: 'hanukkah', lg: en ? 'en' : 'he', title: en ? 'Sample Game' : 'משחק לדוגמה', max: 8, exp: Date.now() + 86400000 });
+  const t = makeToken({ id: 'preview-' + crypto.randomBytes(4).toString('hex'), k: 'preview', th: 'hanukkah', lg: en ? 'en' : 'he', title: en ? 'Sample Game' : 'משחק לדוגמה', max: 8, via: viaOf(req.body.via), exp: Date.now() + 86400000 });
   res.json({ link: `${baseOf(req)}/play.html?t=${t}` });
 });
 
@@ -645,7 +737,7 @@ async function allOrders(force) {
     let game = null;
     if (m && m.gameId) {
       const g = games.get(m.gameId) || await store.get(m.gameId);
-      if (g) game = { id: g.id, status: g.status, used: !!g.used, finishedAt: g.finishedAt || 0, title: g.title, max: g.max, lang: g.lang, scoreTable: !!g.scoreTable, pack: g.pack || null };
+      if (g) game = { id: g.id, status: g.status, used: !!g.used, finishedAt: g.finishedAt || 0, title: g.title, max: g.max, lang: g.lang, scoreTable: !!g.scoreTable, pack: g.pack || null, via: g.via || 'phone' };
     }
     const played = game && (game.status === 'finished' || game.used);
     const status = !m || !m.gameId ? 'new' : played ? 'played' : m.sent ? 'sent' : 'created';
@@ -657,7 +749,7 @@ async function allOrders(force) {
   out.sort((a, b) => rank[a.status] - rank[b.status] || (b.date || 0) - (a.date || 0));
   return { orders: out, sheetError: sheet.error, sheetAt: sheet.at };
 }
-function newGameLinks(req, { title, lang, max, days, scoreTable, orderKey, pack }) {   // req can also be the site address itself
+function newGameLinks(req, { title, lang, max, days, scoreTable, orderKey, pack, via }) {   // req can also be the site address itself
   const id = crypto.randomBytes(5).toString('hex'), site = typeof req === 'string' ? req : baseOf(req);
   const base = { title: String(title || '').slice(0, 60), th: 'hanukkah', lg: lang === 'he' ? 'he' : 'en', exp: Date.now() + Math.min(365, Math.max(1, parseInt(days, 10) || 30)) * 86400000 };
   if (pack) base.pk = pack;
@@ -665,9 +757,10 @@ function newGameLinks(req, { title, lang, max, days, scoreTable, orderKey, pack 
   const real = `${site}/play.html?t=${makeToken({ ...base, id, k: 'real', max })}`;
   const demo = `${site}/play.html?t=${makeToken({ ...base, id: id + '-demo', k: 'demo', max: max })}`;
   const g = newGame({ id, k: 'real', th: 'hanukkah', lg: base.lg, title: base.title, max, pk: pack });
-  Object.assign(g, { pack: pack || undefined, scoreTable: !!scoreTable, orderKey: orderKey || '', links: { real, demo }, createdAt: Date.now() });
+  Object.assign(g, { pack: pack || undefined, via: viaOf(via), scoreTable: !!scoreTable, orderKey: orderKey || '', links: { real, demo }, createdAt: Date.now() });
   games.set(id, g);
   store.set(id, snapshot(g)).catch(() => {});
+  store.set(id + '-demo', snapshot(Object.assign(newGame({ id: id + '-demo', k: 'demo', th: 'hanukkah', lg: base.lg, title: base.title, max, pk: pack }), { via: g.via }))).catch(() => {});
   return { id, real, demo };
 }
 
@@ -686,7 +779,7 @@ app.post('/api/admin/order/game', adminOnly, async (req, res) => {
     if (pack.gameId) return res.status(400).json({ error: 'השאלות האלה כבר שייכות למשחק אחר' });
     const err = packProblem(pack); if (err) return res.status(400).json({ error: err });
   }
-  const made = newGameLinks(req, { title: b.title, lang: b.lang, max: b.players, days: b.days, scoreTable: b.scoreTable, orderKey: key, pack: pack && pack.id });
+  const made = newGameLinks(req, { title: b.title, lang: b.lang, max: b.players, days: b.days, scoreTable: b.scoreTable, orderKey: key, pack: pack && pack.id, via: b.via });
   if (pack) { pack.gameId = made.id; pack.updatedAt = Date.now(); await store.set(pack.id, pack); packs.set(pack.id, compilePack(pack)); }
   await store.set(metaId(key), { id: metaId(key), kind: 'ometa', key, gameId: made.id, realLink: made.real, demoLink: made.demo, sent: false, concept: pack ? 'custom' : 'chanukah', createdAt: Date.now(), updatedAt: Date.now() });
   res.json({ ok: true, real: made.real, demo: made.demo });
@@ -701,13 +794,16 @@ app.post('/api/admin/order/edit-game', adminOnly, async (req, res) => {
   if (g.used || g.status === 'play' || g.status === 'finished') return res.status(400).json({ error: 'המשחק כבר התחיל, אי אפשר לערוך' });
   const max = Math.min(100, Math.max(1, parseInt(req.body.players, 10) || g.max));
   if ((g.players || []).length > max) return res.status(400).json({ error: `כבר נרשמו ${g.players.length} שחקנים. אי אפשר להוריד מתחת למספר הזה` });
-  const upd = { title: String(req.body.title ?? g.title).slice(0, 60), lang: req.body.lang === 'he' ? 'he' : 'en', max, scoreTable: !!req.body.scoreTable, updatedAt: Date.now() };
+  const via = req.body.via ? viaOf(req.body.via) : (g.via || 'phone');
+  if (via !== (g.via || 'phone') && (g.players || []).length) return res.status(400).json({ error: 'כבר נרשמו שחקנים למשחק, אי אפשר להחליף בין מחשב לטלפון' });
+  const upd = { title: String(req.body.title ?? g.title).slice(0, 60), lang: req.body.lang === 'he' ? 'he' : 'en', max, via, scoreTable: !!req.body.scoreTable, updatedAt: Date.now() };
   Object.assign(g, upd);
   if (games.has(g.id)) save(g); else await store.set(g.id, { ...g, ...upd });
   const demoId = g.id + '-demo', d = await liveOrStored(demoId);   // the practice game follows the same settings
-  const dUpd = { title: upd.title, lang: upd.lang, max: max, updatedAt: Date.now() };
+  const dUpd = { title: upd.title, lang: upd.lang, max: max, via, updatedAt: Date.now() };
+  if (d && d.via !== via && (d.players || []).length && d.status !== 'finished') { d.players = []; d.status = 'setup'; d.code = ''; }   // practice game switches too, starting fresh
   if (d) { Object.assign(d, dUpd); if (games.has(demoId)) save(d); else await store.set(demoId, { ...d, ...dUpd }); }
-  else await store.set(demoId, snapshot(newGame({ id: demoId, k: 'demo', th: g.theme, lg: upd.lang, title: upd.title, max: dUpd.max, pk: g.pack })));
+  else await store.set(demoId, snapshot(Object.assign(newGame({ id: demoId, k: 'demo', th: g.theme, lg: upd.lang, title: upd.title, max: dUpd.max, pk: g.pack }), { via })));
   res.json({ ok: true });
 });
 
@@ -747,7 +843,7 @@ const packView = p => ({ id: p.id, name: p.name || '', template: !!p.template, l
 function cleanSettings(x) {
   if (!x || typeof x !== 'object') return null;
   return { title: String(x.title || '').slice(0, 60), lang: x.lang === 'he' ? 'he' : 'en', players: Math.min(100, Math.max(1, parseInt(x.players, 10) || 8)),
-           days: Math.min(365, Math.max(1, parseInt(x.days, 10) || 30)), scoreTable: !!x.scoreTable };
+           days: Math.min(365, Math.max(1, parseInt(x.days, 10) || 30)), scoreTable: !!x.scoreTable, via: viaOf(x.via) };
 }
 
 app.post('/api/admin/pack/new', adminOnly, async (req, res) => {
@@ -795,7 +891,7 @@ app.post('/api/admin/pack/preview', adminOnly, async (req, res) => {   // see a 
   packs.set(p.id, compilePack(p));
   if (!packs.get(p.id).compiled.length) return res.status(400).json({ error: 'אין עדיין שאלות שלמות לתצוגה' });
   const st = p.settings || {}, lg = (st.lang || p.lang) === 'he' ? 'he' : 'en';
-  const t = makeToken({ id: 'preview-' + crypto.randomBytes(4).toString('hex'), k: 'preview', th: 'hanukkah', lg, pk: p.id,
+  const t = makeToken({ id: 'preview-' + crypto.randomBytes(4).toString('hex'), k: 'preview', th: 'hanukkah', lg, pk: p.id, via: viaOf(st.via),
                         title: st.title || (lg === 'en' ? 'Preview' : 'תצוגה מקדימה'), max: 8, exp: Date.now() + 86400000 });
   res.json({ link: `${baseOf(req)}/play.html?t=${t}` });
 });
@@ -1179,7 +1275,7 @@ async function fulfill(id) {
       if (!m || (!m.gameId && !m.draftPack)) {
         try {
           if (!publicBase) throw new Error('חסרה כתובת השרת');
-          const made = newGameLinks(publicBase, { title: `Tricky Trivia · ${o.name}`.slice(0, 60), lang: o.lang, max: o.players, days: 30, orderKey: p.orderKey });
+          const made = newGameLinks(publicBase, { title: `Tricky Trivia · ${o.name}`.slice(0, 60), lang: o.lang, max: o.players, days: 30, orderKey: p.orderKey, via: 'phone' });   // website orders are phone games
           m = { id: metaId(p.orderKey), kind: 'ometa', key: p.orderKey, gameId: made.id, realLink: made.real, demoLink: made.demo, sent: false,
                 concept: 'chanukah', auto: true, createdAt: Date.now(), updatedAt: Date.now() };
           await store.set(m.id, m); steps.game = true; await saveP();
