@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trivia · Join</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* Each player's own computer: join with the game code, then answer with the keys 1-4 */
+:root { --o1:#0ea5e9; --o2:#d946ef; --o3:#f59e0b; --o4:#22c55e; --gold:#ffcf4d; --ink:#fff; --muted:#b9b4e6; }
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; }
+body { font-family:Rubik, system-ui, sans-serif; color:var(--ink); overflow:hidden;
+  background:radial-gradient(ellipse 70% 50% at 50% 115%, rgba(139,92,246,.55), transparent 70%),
+             radial-gradient(ellipse 40% 60% at 15% -10%, rgba(56,225,255,.18), transparent 70%),
+             radial-gradient(ellipse 40% 60% at 85% -10%, rgba(255,207,77,.16), transparent 70%), #0d0930; }
+.hidden { display:none !important; }
+main { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:28px; gap:22px; text-align:center; }
+.title { font-weight:900; font-size:clamp(34px, 5vw, 60px); line-height:1.05;
+  background:linear-gradient(180deg,#fff4c9,var(--gold) 50%,#d98a1c); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.sub { color:var(--muted); font-size:20px; font-weight:500; }
+.big { font-size:clamp(26px, 3.4vw, 40px); font-weight:800; line-height:1.25; }
+
+/* join form: no boxes inside boxes, just two large fields */
+form { display:flex; flex-direction:column; gap:22px; width:min(460px, 100%); margin-top:6px; }
+label { display:flex; flex-direction:column; gap:8px; text-align:start; font-size:16px; font-weight:700; color:var(--muted); letter-spacing:.04em; }
+input { font:inherit; font-size:34px; font-weight:800; color:#fff; background:transparent; border:0; border-bottom:3px solid rgba(185,180,230,.35);
+  padding:6px 2px; outline:none; transition:border-color .2s; }
+input:focus { border-bottom-color:var(--gold); }
+input#code { letter-spacing:.35em; direction:ltr; text-align:center; font-size:48px; }
+.btn { font:inherit; font-size:26px; font-weight:900; border:0; border-radius:999px; padding:16px 40px; cursor:pointer; color:#2a1700;
+  background:linear-gradient(180deg,#ffe58f,var(--gold) 55%,#e39a1c); box-shadow:0 6px 0 #a86a0c, 0 14px 30px rgba(255,190,60,.3); }
+.btn:active { transform:translateY(3px); box-shadow:0 3px 0 #a86a0c; }
+.btn:disabled { opacity:.6; }
+.err { color:#ff9aa8; font-weight:700; min-height:1.3em; font-size:19px; }
+
+/* top line while playing */
+.top { position:fixed; top:0; inset-inline:0; display:flex; justify-content:space-between; align-items:center; padding:14px 22px; font-size:18px; font-weight:700; color:var(--muted); }
+.top b { color:#fff; }
+
+/* answers */
+.tiles { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; width:min(980px, 100%); }
+.tile { --c:var(--o1); position:relative; display:flex; align-items:center; gap:18px; min-height:110px; padding:14px 26px 14px 14px; border-radius:999px;
+  border:4px solid rgba(255,255,255,.7); background:var(--c); color:#fff; font:inherit; font-size:clamp(20px, 2.4vw, 30px); font-weight:800; text-align:start; cursor:pointer;
+  box-shadow:0 8px 0 color-mix(in srgb, var(--c) 55%, #000), 0 16px 34px rgba(0,0,0,.35); transition:transform .12s, opacity .25s, filter .25s; }
+[dir=rtl] .tile { padding:14px 14px 14px 26px; }
+.tile:hover { transform:translateY(-2px); }
+.tile .k { width:78px; height:78px; flex:none; border-radius:50%; background:#fff; color:color-mix(in srgb, var(--c) 60%, #000); display:grid; place-items:center; font-size:46px; font-weight:900; }
+.tile.t1 { --c:var(--o1); } .tile.t2 { --c:var(--o2); } .tile.t3 { --c:var(--o3); } .tile.t4 { --c:var(--o4); }
+.tiles.locked .tile { cursor:default; }
+.tiles.locked .tile:hover { transform:none; }
+.tile.dim { opacity:.32; filter:grayscale(.7); }
+.tile.mine { box-shadow:0 0 0 6px #fff, 0 0 40px var(--c); transform:scale(1.03); }
+.tile.right { box-shadow:0 0 0 6px #fff, 0 0 50px var(--c); opacity:1; filter:none; }
+.badge { display:inline-flex; align-items:center; gap:10px; padding:12px 26px; border-radius:999px; font-size:24px; font-weight:800; background:rgba(34,197,94,.18); border:2px solid #4ade80; color:#d8ffe5; }
+.badge.warn { background:rgba(255,207,77,.14); border-color:var(--gold); color:#fff3c8; }
+.badge.bad { background:rgba(255,120,140,.14); border-color:#ff8fa0; color:#ffe1e6; }
+.keycap { display:inline-grid; place-items:center; min-width:62px; height:62px; padding:0 12px; border-radius:14px; background:#f4f1ff; color:#1b1446; font-size:34px; font-weight:900; box-shadow:0 6px 0 #8b84b8; }
+.points { font-size:clamp(60px, 9vw, 110px); font-weight:900; line-height:1; color:var(--gold); text-shadow:0 0 30px rgba(255,207,77,.45); }
+.rank { font-size:clamp(80px, 12vw, 150px); font-weight:900; line-height:1; color:#fff; }
+@keyframes pop { from { transform:scale(.6); opacity:0; } to { transform:none; opacity:1; } }
+.pop { animation:pop .35s cubic-bezier(.2,1.4,.4,1); }
+</style>
+</head>
+<body>
+<div class="top hidden" id="top"><span id="who"></span><span id="scoreLine"></span></div>
+<main id="main"></main>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const TX = {
+  en: { dir:'ltr', join:'Join the game', title:'Trivia Game Show', code:'GAME CODE', name:'YOUR NAME', go:'Join', codeHint:'The code is on the big screen',
+        badCode:'There is no open game with this code. Check the big screen.', noName:'Please type your name', full:'This game is full', slow:'Too many tries. Wait a minute.', net:'No connection. Trying again…',
+        inTitle:'You\'re in, {name}!', look:'Look at the big screen', test:'Press', testEnd:'on your keyboard to check', tested:'Key received ✓ You\'re all set',
+        ready:'Get ready…', paused:'The game is paused', pick:'Press the number of your answer', got:'Answer received ✓', late:'Time is up',
+        right:'Correct!', wrong:'Not this time', none:'No answer this time', voted:'Thanks for voting!', place:'Your place', of:'of {n}', pts:'{n} points',
+        over:'Thanks for playing!', ended:'The game has ended', q:'Question {n} of {t}', leave:'The game is still on. Leave?' },
+  he: { dir:'rtl', join:'הצטרפות למשחק', title:'שעשועון טריוויה', code:'קוד המשחק', name:'השם שלך', go:'הצטרפות', codeHint:'הקוד מופיע על המסך הגדול',
+        badCode:'אין משחק פתוח עם הקוד הזה. כדאי לבדוק במסך הגדול.', noName:'צריך לכתוב שם', full:'המשחק מלא', slow:'יותר מדי ניסיונות. כדאי לחכות דקה.', net:'אין חיבור. מנסים שוב…',
+        inTitle:'נכנסת, {name}!', look:'עכשיו מסתכלים על המסך הגדול', test:'לחצי', testEnd:'במקלדת לבדיקה', tested:'הלחיצה נקלטה ✓ הכל מוכן',
+        ready:'מתכוננות…', paused:'המשחק בהפסקה', pick:'לחצי על מספר התשובה', got:'התשובה נקלטה ✓', late:'הזמן נגמר',
+        right:'נכון!', wrong:'לא הפעם', none:'לא נקלטה תשובה הפעם', voted:'תודה על ההצבעה!', place:'המקום שלך', of:'מתוך {n}', pts:'{n} נקודות',
+        over:'תודה על המשחק!', ended:'המשחק הסתיים', q:'שאלה {n} מתוך {t}', leave:'המשחק עוד פעיל. לצאת?' },
+};
+const qs = new URLSearchParams(location.search);
+let lang = qs.get('lang') || ((navigator.language || '').startsWith('he') ? 'he' : 'en');
+const t = (k, v = {}) => { let s = (TX[lang] || TX.en)[k] ?? k; for (const x in v) s = s.replace(`{${x}}`, v[x]); return s; };
+function setLang(l) { if (TX[l]) lang = l; document.documentElement.lang = lang; document.documentElement.dir = t('dir'); }
+
+const KEY = 'tt-player';
+let me = JSON.parse(localStorage.getItem(KEY) || 'null');   // { p, code, name } so a refresh keeps the player and her score
+let S = null, view = '', timer = null, pressing = false;
+
+// ---------- join ----------
+function showJoin(msg) {
+  stop(); view = 'join'; $('top').classList.add('hidden');
+  $('main').innerHTML = `<div class="title">${esc(t('title'))}</div><div class="sub">${esc(t('join'))}</div>
+    <form id="f" autocomplete="off">
+      <label>${esc(t('code'))}<input id="code" inputmode="numeric" maxlength="5" placeholder="• • • •" value="${esc(qs.get('c') || (me && me.code) || '')}"></label>
+      <label>${esc(t('name'))}<input id="name" maxlength="20" value="${esc((me && me.name) || '')}"></label>
+      <div><button class="btn" id="go">${esc(t('go'))}</button></div>
+      <div class="err" id="err">${esc(msg || '')}</div>
+    </form><div class="sub">${esc(t('codeHint'))}</div>`;
+  $(($('code').value ? 'name' : 'code')).focus();
+  $('f').onsubmit = async e => {
+    e.preventDefault();
+    const code = $('code').value.replace(/\D/g, ''), name = $('name').value.trim();
+    if (!name) return ($('err').textContent = t('noName'));
+    $('go').disabled = true;
+    try {
+      const r = await post('/api/join', { code, name, p: me && me.code === code ? me.p : '' });
+      if (r.error) { $('err').textContent = t(r.error); return; }
+      me = { p: r.p, code, name: r.name }; localStorage.setItem(KEY, JSON.stringify(me));
+      setLang(r.lang); start();
+    } catch { $('err').textContent = t('net'); }
+    finally { const b = $('go'); if (b) b.disabled = false; }
+  };
+}
+async function post(url, body) { const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) }); return r.json(); }
+
+// ---------- playing ----------
+function start() { stop(); poll(); timer = setInterval(poll, 1000); }
+function stop() { clearInterval(timer); timer = null; }
+async function poll() {
+  try {
+    const r = await (await fetch('/api/me?p=' + encodeURIComponent(me.p))).json();
+    if (r.error === 'out') return showJoin();
+    if (r.error === 'over') { stop(); view = 'ended'; return big(t('ended'), t('over')); }
+    if (r.lang && r.lang !== lang) { setLang(r.lang); view = ''; }
+    S = r; render();
+  } catch { /* the server is waking up or the network blinked: try again next second */ }
+}
+function big(line1, line2, extra = '') {
+  $('main').innerHTML = `<div class="big pop">${esc(line1)}</div>${line2 ? `<div class="sub">${esc(line2)}</div>` : ''}${extra}`;
+}
+function render() {
+  const s = S;
+  $('top').classList.remove('hidden');
+  $('who').innerHTML = `<b>${esc(s.name)}</b> · ${esc(s.title || '')}`;
+  $('scoreLine').innerHTML = s.status === 'play' || s.status === 'finished' ? `<b>${esc(t('pts', { n: s.score }))}</b>` : '';
+  let key;
+  if (s.paused) key = 'paused';
+  else if (s.status === 'lobby') key = 'lobby:' + s.tested;
+  else if (s.status === 'finished') key = 'final:' + s.rank;
+  else if (s.status !== 'play') key = 'wait';
+  else if (s.phase === 'question') key = 'q:' + s.qIndex + ':' + s.picked;
+  else if (s.phase === 'reveal') key = 'r:' + s.qIndex + ':' + s.picked;
+  else if (s.phase === 'board') key = 'b:' + s.qIndex + ':' + s.rank;
+  else key = 'ready:' + s.qIndex;
+  if (key === view) return;
+  view = key;
+  if (s.paused) return big(t('paused'), t('look'));
+  if (s.status === 'lobby') return big(t('inTitle', { name: s.name }), t('look'),
+    s.tested ? `<div class="badge pop">${esc(t('tested'))}</div>` : `<div class="sub" style="font-size:24px">${esc(t('test'))} <span class="keycap">1</span> ${esc(t('testEnd'))}</div>`);
+  if (s.status === 'finished') return big(t('over'), '', s.rank ? `<div class="sub">${esc(t('place'))}</div><div class="rank pop">${s.rank}</div><div class="sub">${esc(t('of', { n: s.of }))} · ${esc(t('pts', { n: s.score }))}</div>` : '');
+  if (s.status !== 'play') return big(t('inTitle', { name: s.name }), t('look'));
+  if (s.phase === 'question' || s.phase === 'reveal') return renderTiles();
+  if (s.phase === 'board') return big(t('place'), '', `<div class="rank pop">${s.rank || '–'}</div><div class="sub">${esc(t('of', { n: s.of }))} · ${esc(t('pts', { n: s.score }))}</div>`);
+  big(t('ready'), t('look'));
+}
+function renderTiles() {
+  const s = S, q = s.question; if (!q) return big(t('ready'), t('look'));
+  const reveal = s.phase === 'reveal', locked = reveal || !!s.picked;
+  let status = '';
+  if (!reveal) status = s.picked ? `<div class="badge pop">${esc(t('got'))}</div>` : `<div class="sub">${esc(t('pick'))}</div>`;
+  else if (q.poll) status = `<div class="badge pop">${esc(t('voted'))}</div>`;
+  else if (!s.picked) status = `<div class="badge warn pop">${esc(t('none'))}</div>`;
+  else if (s.picked === q.correct) status = `<div class="points pop">+${s.points}</div><div class="badge pop">${esc(t('right'))}</div>`;
+  else status = `<div class="badge bad pop">${esc(t('wrong'))}</div>`;
+  const cls = i => { const n = i + 1;
+    if (reveal && !q.poll) return n === q.correct ? 'right' + (s.picked === n ? ' mine' : '') : 'dim';
+    if (s.picked) return s.picked === n ? 'mine' : 'dim';
+    return ''; };
+  $('main').innerHTML = `${s.qNo ? `<div class="sub">${esc(t('q', { n: s.qNo, t: s.qTotal }))}</div>` : ''}
+    <div class="tiles ${locked ? 'locked' : ''}">${q.options.map((o, i) => `<button class="tile t${i + 1} ${cls(i)}" data-k="${i + 1}"><span class="k">${i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div>
+    <div style="min-height:150px;display:flex;flex-direction:column;align-items:center;gap:12px">${status}</div>`;
+  document.querySelectorAll('.tile').forEach(b => b.onclick = () => press(+b.dataset.k));
+}
+async function press(k) {
+  if (!S || pressing) return;
+  const s = S, q = s.question;
+  if (s.status === 'lobby') { if (s.tested) return; pressing = true; }
+  else if (s.status === 'play' && s.phase === 'question' && q && !s.picked && k >= 1 && k <= q.options.length) { pressing = true; S = { ...s, picked: k }; render(); }   // shows the choice at once
+  else return;
+  try { const r = await post('/api/press', { p: me.p, digit: k }); if (r.got === 'test') { S = { ...S, tested: true }; render(); } }
+  catch {}
+  finally { pressing = false; poll(); }
+}
+document.addEventListener('keydown', e => {
+  if (view === 'join' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code); const k = m ? +m[1] : (/^[1-9]$/.test(e.key) ? +e.key : 0);
+  if (k) { e.preventDefault(); press(k); }
+});
+addEventListener('beforeunload', e => { if (S && S.status === 'play') { e.preventDefault(); e.returnValue = t('leave'); } });
+
+setLang(lang);
+if (me && me.p && !qs.get('c')) start(); else showJoin();
+})();
+</script>
+</body>
+</html>

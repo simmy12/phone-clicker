@@ -346,6 +346,7 @@ input.in, select.in, textarea.in { width:100%; border:1px solid #d9d5ec; border-
           <h2>👀 משחק לדוגמה</h2>
           <p>6 שחקנים מדומים מתחברים ועונים לבד. בלי טלפונים ובלי עלות.</p>
           <div class="row"><button class="btn soft" data-prev="en">Sample game (English)</button><button class="btn soft" data-prev="he">משחק לדוגמה (עברית)</button></div>
+          <div class="row" style="margin-top:8px"><button class="btn soft" data-prev="en" data-pvia="pc">💻 Sample · computers</button><button class="btn soft" data-prev="he" data-pvia="pc">💻 לדוגמה · מחשבים</button></div>
         </div>
         <div class="card">
           <h2>📞 בדיקת עומס</h2>
@@ -390,6 +391,7 @@ input.in, select.in, textarea.in { width:100%; border:1px solid #d9d5ec; border-
         <div><label class="f">שפת המשחק</label><div class="seg" id="fLang"><button data-l="en" class="on">English</button><button data-l="he">עברית</button></div></div>
         <div><label class="f">מספר משתתפים</label><input class="in" id="fPlayers" type="number" min="1" max="100"></div>
       </div>
+      <div class="grid2"><div><label class="f">איך המשתתפים עונים</label><div class="seg" id="fVia"><button data-v="phone" class="on">📞 טלפון</button><button data-v="pc">💻 מחשב</button></div></div><div class="muted-sm" id="fViaHint" style="align-self:end;font-size:13px;color:#6f6a8a;line-height:1.45"></div></div>
       <div id="daysWrap"><label class="f">הקישור תקף ל־(ימים)</label><input class="in" id="fDays" type="number" value="30" min="1" max="365" style="max-width:140px"></div>
       <label class="check"><input type="checkbox" id="fScore" checked><span><b>שמור טבלת ניקוד</b><small>בסוף המשחק תופיע כאן תמונה של הניקוד להורדה</small></span></label>
       <div class="note bad hidden" id="gErr"></div>
@@ -419,6 +421,7 @@ input.in, select.in, textarea.in { width:100%; border:1px solid #d9d5ec; border-
         <div><label class="f">השם שיופיע על המסך</label><input class="in" id="eTitle" maxlength="60"></div>
         <div><label class="f">שפת המסכים</label><div class="seg" id="eLang"><button data-l="en">English</button><button data-l="he">עברית</button></div></div>
         <div><label class="f">מספר משתתפים</label><input class="in" id="ePlayers" type="number" min="1" max="100"></div>
+        <div><label class="f">איך המשתתפים עונים</label><div class="seg" id="eVia"><button data-v="phone" class="on">📞 טלפון</button><button data-v="pc">💻 מחשב</button></div></div>
         <div id="eDaysWrap"><label class="f">תוקף (ימים)</label><input class="in" id="eDays" type="number" value="30" min="1" max="365"></div>
       </div>
       <label class="check" style="max-width:420px"><input type="checkbox" id="eScore" checked><span><b>שמור טבלת ניקוד</b><small>בסוף המשחק תופיע תמונה של הניקוד להורדה</small></span></label>
@@ -545,7 +548,8 @@ function renderOrders() {
   if (!list.length) { $('rows').innerHTML = `<tr><td colspan="6"><div class="empty"><b>${ORDERS.length ? 'אין הזמנות בסינון הזה' : 'עוד אין הזמנות'}</b>${ORDERS.length ? '' : 'הזמנות של טריוויה מהאתר יופיעו כאן לבד. אפשר גם להוסיף הזמנה ידנית.'}</div></td></tr>`; return; }
   $('rows').innerHTML = list.map(o => {
     const g = o.game, canEdit = g && !g.used && g.status !== 'finished' && g.status !== 'play';
-    const srcTag = o.src === 'manual' ? '<span class="src">ידנית</span>' : o.src === 'page' ? '<span class="src">דף הזמנה</span>' : o.src === 'web' ? '<span class="src">אתר · אשראי</span>' : '';
+    const viaTag = g ? `<span class="src">${g.via === 'pc' ? '💻 מחשב' : '📞 טלפון'}</span>` : '';
+    const srcTag = viaTag + (o.src === 'manual' ? '<span class="src">ידנית</span>' : o.src === 'page' ? '<span class="src">דף הזמנה</span>' : o.src === 'web' ? '<span class="src">אתר · אשראי</span>' : '');
     let acts;
     if (!o.links && o.draft) acts = `<span class="draft">📝 טיוטה · המשחק עוד לא נוצר</span><button class="btn sm" data-draft="${esc(o.key)}">✏️ המשך עריכה</button>`;
     else if (!o.links) acts = `<button class="btn sm" data-create="${esc(o.key)}">✨ צור משחק</button>`;
@@ -593,6 +597,13 @@ $('refresh').onclick = async () => { await loadOrders(true); toast('עודכן �
 
 /* create / edit game */
 function setLang(l) { LANG = l; document.querySelectorAll('#fLang button').forEach(b => b.classList.toggle('on', b.dataset.l === l)); }
+// phone or computer: 'phone' = everyone calls in (the default), 'pc' = each participant answers from her own computer
+let VIA = 'phone', EVIA = 'phone';
+const VIA_HINT = { pc: 'כל משתתפת פותחת במחשב שלה קישור, כותבת קוד ושם, ועונה במקשים 1–4. בלי טלפונים ובלי Twilio.', phone: 'כל משתתף מתקשר מהטלפון למספר שעל המסך ועונה בהקשה 1–4.' };
+function setVia(v) { VIA = v === 'pc' ? 'pc' : 'phone'; document.querySelectorAll('#fVia button').forEach(b => b.classList.toggle('on', b.dataset.v === VIA)); $('fViaHint').textContent = VIA_HINT[VIA]; }
+function setEVia(v) { EVIA = v === 'pc' ? 'pc' : 'phone'; document.querySelectorAll('#eVia button').forEach(b => b.classList.toggle('on', b.dataset.v === EVIA)); }
+document.querySelectorAll('#fVia button').forEach(b => b.onclick = () => setVia(b.dataset.v));
+document.querySelectorAll('#eVia button').forEach(b => b.onclick = () => { setEVia(b.dataset.v); if (ED) autosave(); });
 document.querySelectorAll('#fLang button').forEach(b => b.onclick = () => setLang(b.dataset.l));
 function openModal(id) { $(id).classList.remove('hidden'); }
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.add('hidden'));
@@ -607,7 +618,7 @@ function openCreate(key) {
 $('cChanukah').onclick = () => {
   const o = CUR.o;
   $('gTitle').textContent = '🕎 משחק חנוכה'; $('gSave').textContent = 'צור משחק';
-  $('fTitle').value = o.name; $('fPlayers').value = o.players || 8; $('fDays').value = 30; $('fScore').checked = true; setLang('en');
+  $('fTitle').value = o.name; $('fPlayers').value = o.players || 8; $('fDays').value = 30; $('fScore').checked = true; setLang('en'); setVia('phone');
   $('daysWrap').classList.remove('hidden'); $('gErr').classList.add('hidden');
   step(2); $('fTitle').focus();
 };
@@ -617,12 +628,12 @@ function openEdit(key) {
   CUR = { mode:'edit', o };
   $('gTitle').textContent = '✏️ עריכת המשחק'; $('gSave').textContent = 'שמור שינויים';
   $('gFor2').textContent = `עבור ${o.name} · הקישורים לא משתנים`;
-  $('fTitle').value = g.title || ''; $('fPlayers').value = g.max; $('fScore').checked = !!g.scoreTable; setLang(g.lang || 'en');
+  $('fTitle').value = g.title || ''; $('fPlayers').value = g.max; $('fScore').checked = !!g.scoreTable; setLang(g.lang || 'en'); setVia(g.via || 'phone');
   $('daysWrap').classList.add('hidden'); $('gErr').classList.add('hidden');
   step(2); openModal('mGame');
 }
 $('gSave').onclick = async () => {
-  const body = { orderKey: CUR.o.key, title: $('fTitle').value.trim(), lang: LANG, players: $('fPlayers').value, days: $('fDays').value, scoreTable: $('fScore').checked };
+  const body = { orderKey: CUR.o.key, title: $('fTitle').value.trim(), lang: LANG, players: $('fPlayers').value, days: $('fDays').value, scoreTable: $('fScore').checked, via: VIA };
   if (!body.title) { $('gErr').textContent = 'צריך לכתוב שם'; $('gErr').classList.remove('hidden'); return; }
   $('gSave').disabled = true;
   const r = await post(CUR.mode === 'create' ? '/api/admin/order/game' : '/api/admin/order/edit-game', body).finally(() => { $('gSave').disabled = false; });
@@ -671,8 +682,8 @@ async function openEditor({ mode, o, pack, packId }) {
   $('edSave').textContent = 'צור משחק'; $('edSave').classList.toggle('hidden', mode !== 'create');
   $('edErr').classList.add('hidden'); setChip('ok');
   if (mode === 'create') { const st = pack.settings || {}; $('eTitle').value = st.title || o.name; $('ePlayers').value = st.players || o.players || 8;
-    $('eDays').value = st.days || 30; $('eScore').checked = st.scoreTable !== false; setELang(st.lang || pack.lang || 'en'); }
-  if (mode === 'editGame') { const g = o.game; $('eTitle').value = g.title || ''; $('ePlayers').value = g.max; $('eScore').checked = !!g.scoreTable; setELang(g.lang || 'en'); }
+    $('eDays').value = st.days || 30; $('eScore').checked = st.scoreTable !== false; setELang(st.lang || pack.lang || 'en'); setEVia(st.via || 'phone'); }
+  if (mode === 'editGame') { const g = o.game; $('eTitle').value = g.title || ''; $('ePlayers').value = g.max; $('eScore').checked = !!g.scoreTable; setELang(g.lang || 'en'); setEVia(g.via || 'phone'); }
   $('eDaysWrap').classList.toggle('hidden', mode !== 'create');
   renderLook(); renderQs();
   $('ed').classList.remove('hidden'); document.body.style.overflow = 'hidden';
@@ -690,7 +701,7 @@ $('edClose').onclick = async () => {
 $('eScore').addEventListener('change', () => ED && autosave());
 document.querySelectorAll('#eLang button').forEach(b => b.addEventListener('click', () => ED && autosave()));
 function setChip(st, txt) { const c = $('edSaved'); c.className = 'savechip' + (st === 'busy' ? ' busy' : st === 'bad' ? ' bad' : ''); c.textContent = txt || (st === 'busy' ? 'שומר…' : '✓ כל השינויים נשמרו'); }
-const gameSettings = () => ({ title: $('eTitle').value.trim(), lang: EDL, players: $('ePlayers').value, days: $('eDays').value, scoreTable: $('eScore').checked });
+const gameSettings = () => ({ title: $('eTitle').value.trim(), lang: EDL, players: $('ePlayers').value, days: $('eDays').value, scoreTable: $('eScore').checked, via: EVIA });
 
 function renderLook() {
   document.querySelectorAll('.bgopt').forEach(b => { b.classList.toggle('on', b.dataset.bg === (ED.pack.bg || 'chanukah')); b.onclick = () => { ED.pack.bg = b.dataset.bg; renderLook(); autosave(); }; });
@@ -1005,7 +1016,7 @@ $('sSave').onclick = async () => {
   $('sKey').value = ''; loadOrders();
 };
 document.querySelectorAll('[data-prev]').forEach(b => b.onclick = async () => {
-  const w = window.open('', '_blank'); const r = await post('/api/admin/preview', { lang: b.dataset.prev });
+  const w = window.open('', '_blank'); const r = await post('/api/admin/preview', { lang: b.dataset.prev, via: b.dataset.pvia || 'phone' });
   if (r.link) w.location = r.link; else w.close();
 });
 $('ltStart').onclick = async () => {

@@ -11,9 +11,11 @@ addEventListener('resize', fit); fit();
 
 // ---------- text ----------
 function t(key, vars = {}) { let s = L[key] ?? key; for (const k in vars) s = s.replace(`{${k}}`, vars[k]); return s; }
+let VIA = 'phone';   // 'pc': every player answers from her own computer
+const tv = (key, vars) => t(VIA === 'pc' && L[key + 'Pc'] !== undefined ? key + 'Pc' : key, vars);
 function applyTexts() {
   document.documentElement.lang = L.lang || 'he'; document.documentElement.dir = L.dir || 'rtl';
-  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = tv(el.dataset.t); });
 }
 
 // ---------- server ----------
@@ -246,7 +248,8 @@ setInterval(() => { chase++; document.querySelectorAll('.bulb').forEach(b => b.c
 function buildRows() {
   const saved = JSON.parse(localStorage.getItem('roster-' + TOKEN) || '[]');
   let h = '';
-  for (let i = 0; i < S.max; i++) {
+  $('rows').classList.toggle('hidden', VIA === 'pc');   // computer game: nobody is typed in, they join from their computers
+  for (let i = 0; i < (VIA === 'pc' ? 0 : S.max); i++) {
     const p = saved[i] || {};
     h += `<div class="rrow"><span class="n">${i + 1}</span><input class="nm" placeholder="${t('name')}" value="${esc(p.name || '')}">
           <input class="ph" placeholder="${t('phone')}" dir="ltr" value="${esc(p.phone || '')}"></div>`;
@@ -255,7 +258,7 @@ function buildRows() {
   $('mode').value = S.mode; $('seconds').value = S.seconds; $('secWrap').classList.toggle('hidden', S.mode !== 'auto');
   $('setupTitle').textContent = (S.kind === 'demo' ? t('setupTitleDemo') + ' · ' : '') + (S.title || S.theme.title);
   $('demoSteps').classList.toggle('hidden', S.kind !== 'demo');
-  $('demoSteps').innerHTML = (L.demoSteps || []).map((s, i) => `<div><b>${i + 1}</b><span>${esc(s)}</span></div>`).join('');
+  $('demoSteps').innerHTML = ((VIA === 'pc' && L.demoStepsPc) || L.demoSteps || []).map((s, i) => `<div><b>${i + 1}</b><span>${esc(s)}</span></div>`).join('');
 }
 $('mode').onchange = () => $('secWrap').classList.toggle('hidden', $('mode').value !== 'auto');
 function readRows() {
@@ -275,6 +278,7 @@ $('roomAdd').onclick = () => {
 $('roomGo').onclick = () => { $('roomBox').classList.add('hidden'); goLobby(true); };
 $('toLobby').onclick = () => goLobby(false);
 async function goLobby(skipRoomCheck) {
+  if (VIA === 'pc') { const r = await act('players', { players: [], mode: $('mode').value, seconds: $('seconds').value }); if (!r.error) $('setupErr').textContent = ''; return; }
   const players = readRows();
   if (players.some(p => !p.name || !p.phone)) { $('setupErr').textContent = t('errNamePhone'); return; }
   if (!skipRoomCheck && players.length > 0 && players.length < S.max) {
@@ -314,13 +318,15 @@ let idleT; document.addEventListener('mousemove', () => { $('toolbar').classList
 // ---------- health lights ----------
 async function health() {
   try { const h = await (await fetch('/api/health')).json();
-    $('lineWarn').classList.toggle('hidden', h.line !== false);   // shown only when something is wrong
+    $('lineWarn').classList.toggle('hidden', h.line !== false || VIA === 'pc');   // computer games don't use the phone line   // shown only when something is wrong
   } catch { $('lineWarn').classList.remove('hidden'); }
 }
 
 // ---------- render ----------
 function render() {
   const s = S, key = [s.status, s.phase, s.qIndex].join('|'), changed = key !== prevKey;
+  if ((s.via || 'phone') !== VIA) { VIA = s.via || 'phone'; document.body.classList.toggle('via-pc', VIA === 'pc'); applyTexts();
+    document.querySelectorAll('.holo-steps .orb').forEach((o, i) => { o.textContent = (VIA === 'pc' ? ['💻', '✍️', '🔢'] : ['📞', '🔔', '🔢'])[i]; }); }
   $('toolbar').classList.toggle('hidden', !['lobby', 'play'].includes(s.status));
   $('tbInfo').textContent = s.status === 'play' ? (s.question && s.question.poll ? t('poll') : t('questionOf', { n: s.qNo || s.qIndex + 1, total: s.qTotal || s.total })) : '';
   $('tbPause').classList.toggle('paused', !!s.paused);
@@ -345,17 +351,19 @@ function render() {
 function renderLobby(changed) {
   if (changed) { show('lobby'); audio.play('lobby'); health(); $('editBtn').classList.toggle('hidden', s().kind === 'preview'); }
   $('logo').textContent = s().title || s().theme.title;
-  $('subRibbon').textContent = s().kind === 'demo' ? t('demoBadge') : s().theme.subtitle;
-  if ($('phoneNum').textContent !== s().phone) { $('phoneNum').textContent = s().phone; }
-  fitText($('phoneNum'), 1020, 136);
+  $('subRibbon').textContent = s().kind === 'demo' ? t('demoBadge') : (VIA === 'pc' && L.subtitlePc) || s().theme.subtitle;
+  const big = VIA === 'pc' ? s().code : s().phone;
+  if ($('phoneNum').textContent !== big) { $('phoneNum').textContent = big; }
+  fitText($('phoneNum'), 1020, VIA === 'pc' ? 150 : 136);
+  if (VIA === 'pc') { $('joinUrl').textContent = s().joinUrl; fitText($('joinUrl'), 1000, 52); }
   const on = s().players.filter(p => p.connected).length;
   const before = prevS && prevS.status === 'lobby' ? prevS.players.filter(p => p.connected).length : on;
   if (on > before) audio.sfx('join');
-  $('lobbyOn').textContent = on; $('lobbyTotal').textContent = s().players.length;
+  $('lobbyOn').textContent = on; $('lobbyTotal').textContent = VIA === 'pc' ? s().max : s().players.length;
   $('startBtn').disabled = on === 0;
   const html = s().players.map(p => {
     const st = !p.connected ? 'waiting' : p.tested ? 'tested' : 'connected';
-    return `<span class="pchip ${p.connected ? 'on' : ''} ${p.tested ? 'tested' : ''}"><b>${p.connected ? '✓' : '…'}</b>${esc(p.name)}<small>${t(st)}</small></span>`;
+    return `<span class="pchip ${p.connected ? 'on' : ''} ${p.tested ? 'tested' : ''}"><b>${p.connected ? '✓' : '…'}</b>${esc(p.name)}<small>${tv(st)}</small></span>`;
   }).join('');
   const tested = s().players.filter(p => p.tested).length;
   const prevTested = prevS && prevS.status === 'lobby' ? prevS.players.filter(p => p.tested).length : tested;
@@ -605,7 +613,7 @@ async function poll() {
 }
 
 async function loadLang(code) {
-  try { L = await (await fetch('lang/' + code + '.json?v=14')).json(); } catch { L = {}; }
+  try { L = await (await fetch('lang/' + code + '.json?v=15')).json(); } catch { L = {}; }
   applyTexts();
 }
 (async () => {

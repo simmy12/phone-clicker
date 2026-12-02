@@ -586,3 +586,10 @@ input, select { font-family:"Rubik"; font-weight:600; border:2px solid rgba(255,
 #lobbyChips.many .pchip small, #lobbyChips.huge .pchip small { display:none; }
 #lobbyChips.many .pchip.on:not(.tested), #lobbyChips.huge .pchip.on:not(.tested) { border-color:#f59e0b; background:linear-gradient(180deg, rgba(245,158,11,.3), rgba(60,30,5,.75)); box-shadow:0 0 14px rgba(245,158,11,.5); }
 #lobbyChips.many .pchip.on:not(.tested) b, #lobbyChips.huge .pchip.on:not(.tested) b { color:#fbbf24; }
+
+/* computer games: an address and a game code instead of a phone number */
+.holo-url, .holo-lbl2 { display:none; }
+body.via-pc .holo-url { display:block; direction:ltr; font-weight:900; font-size:52px; line-height:1.15; color:#ffe27a; white-space:nowrap; margin-top:4px; text-shadow:0 3px 0 rgba(0,0,0,.4); }
+body.via-pc .holo-lbl2 { display:block; font-size:28px; font-weight:800; color:#cfd6ff; margin-top:10px; }
+body.via-pc .holo-num { letter-spacing:22px; line-height:1; padding-left:22px; }
+body.via-pc .press-hint::before { content:"⌨️ "; }
