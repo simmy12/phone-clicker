@@ -1239,7 +1239,7 @@ function linksMail(o, m, docUrl) {
     ${step(1, 'Open the game link on a computer, ideally connected to a big screen.')}
     ${step(2, "Type in the players' names and phone numbers.")}
     ${step(3, `Everyone calls <b>${escH(PHONE_NUMBER)}</b> from their own phone. Kosher phones work too.`)}
-    ${step(4, 'A question appears on the screen. Press 1, 2, 3 or 4 on your phone. Right and fast wins more points!')}
+    ${step(4, 'A question appears on the screen. Press 1, 2, 3 or 4 on your phone. Correct and fast wins more points!')}
   </table></td></tr>
   ${docUrl ? `<tr><td style="padding:4px 28px 10px;font:15px/1.5 Arial,sans-serif;color:${INK}">🧾 Your receipt: <a href="${escH(docUrl)}" style="color:#5b3fd6;font-weight:bold">View your receipt</a></td></tr>` : ''}
   <tr><td style="padding:8px 28px 28px"><div style="background:#fbf6ea;border-radius:12px;padding:16px 18px;font:14px/1.5 Arial,sans-serif;color:${INK}">
@@ -1275,7 +1275,7 @@ async function fulfill(id) {
       if (!m || (!m.gameId && !m.draftPack)) {
         try {
           if (!publicBase) throw new Error('חסרה כתובת השרת');
-          const made = newGameLinks(publicBase, { title: `Tricky Trivia · ${o.name}`.slice(0, 60), lang: o.lang, max: o.players, days: 30, orderKey: p.orderKey, via: 'phone' });   // website orders are phone games
+          const made = newGameLinks(publicBase, { title: 'Happy Chanukah!', lang: o.lang, max: o.players, days: 30, orderKey: p.orderKey, via: 'phone' });   // website orders are phone games
           m = { id: metaId(p.orderKey), kind: 'ometa', key: p.orderKey, gameId: made.id, realLink: made.real, demoLink: made.demo, sent: false,
                 concept: 'chanukah', auto: true, createdAt: Date.now(), updatedAt: Date.now() };
           await store.set(m.id, m); steps.game = true; await saveP();
